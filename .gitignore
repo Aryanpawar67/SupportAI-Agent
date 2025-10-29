@@ -1,0 +1,24 @@
+.env
+__pycache__/
+.pytest_cache/
+.DS_Store
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Virtual environment
+.venv/
+venv/
+env/
+ENV/
+
+# Chroma DB and embeddings
+data/embeddings/
+chroma/
+
+# Streamlit
+.streamlit/
+
+

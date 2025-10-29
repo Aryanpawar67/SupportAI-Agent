@@ -1,0 +1,744 @@
+CLOUDSYNC PRO API DOCUMENTATION v1.0
+=====================================
+
+BASE URL: https://api.cloudsync.com/v1
+AUTHENTICATION: Bearer Token
+
+============================================
+GETTING STARTED
+============================================
+
+1. AUTHENTICATION
+
+All API requests require authentication using Bearer tokens.
+
+Get your API key:
+- Log into dashboard at app.cloudsync.com
+- Navigate to Settings > Developers
+- Click "Create New API Key"
+- Copy the key immediately (shown only once)
+
+Example Request:
+```
+curl -X GET https://api.cloudsync.com/v1/user/profile \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json"
+```
+
+Security Best Practices:
+- Never commit API keys to version control
+- Rotate keys every 90 days
+- Use different keys for dev/staging/production
+- Revoke unused keys immediately
+
+============================================
+RATE LIMITS
+============================================
+
+Rate limits by plan:
+- Free: 100 requests/hour
+- Starter: 1,000 requests/hour
+- Professional: 10,000 requests/hour
+- Enterprise: Custom limits (contact sales)
+
+Rate limit headers in response:
+X-RateLimit-Limit: 1000
+X-RateLimit-Remaining: 987
+X-RateLimit-Reset: 1640995200
+
+When limit exceeded:
+HTTP 429 Too Many Requests
+{
+  "error": "rate_limit_exceeded",
+  "message": "Rate limit of 1000 requests per hour exceeded",
+  "reset_at": "2024-10-29T15:00:00Z"
+}
+
+============================================
+FILES API
+============================================
+
+LIST FILES
+----------
+GET /files
+
+Parameters:
+- folder_id (optional): Filter by folder ID
+- limit (optional): Results per page (default: 50, max: 200)
+- offset (optional): Pagination offset
+- sort (optional): created_at, updated_at, name, size
+- order (optional): asc, desc
+
+Example:
+```
+curl -X GET "https://api.cloudsync.com/v1/files?folder_id=root&limit=10" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response:
+```json
+{
+  "files": [
+    {
+      "id": "file_abc123",
+      "name": "document.pdf",
+      "size": 1048576,
+      "mime_type": "application/pdf",
+      "created_at": "2024-10-15T10:30:00Z",
+      "updated_at": "2024-10-20T14:22:00Z",
+      "folder_id": "folder_xyz789",
+      "download_url": "https://cdn.cloudsync.com/files/abc123",
+      "thumbnail_url": "https://cdn.cloudsync.com/thumbs/abc123"
+    }
+  ],
+  "total": 156,
+  "limit": 10,
+  "offset": 0
+}
+```
+
+GET FILE DETAILS
+----------------
+GET /files/{file_id}
+
+Example:
+```
+curl -X GET https://api.cloudsync.com/v1/files/file_abc123 \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response:
+```json
+{
+  "id": "file_abc123",
+  "name": "report.xlsx",
+  "size": 2097152,
+  "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "created_at": "2024-10-15T10:30:00Z",
+  "updated_at": "2024-10-25T16:45:00Z",
+  "folder_id": "folder_xyz789",
+  "shared": true,
+  "share_url": "https://share.cloudsync.com/s/abc123xyz",
+  "version": 3,
+  "checksum": "sha256:abc123...",
+  "tags": ["finance", "q4"],
+  "metadata": {
+    "department": "Finance",
+    "quarter": "Q4"
+  }
+}
+```
+
+UPLOAD FILE
+-----------
+POST /files
+
+Content-Type: multipart/form-data
+
+Required fields:
+- file: The file binary data
+- folder_id: Destination folder ID (use "root" for root directory)
+
+Optional fields:
+- tags: Comma-separated tags
+- metadata: JSON string of key-value pairs
+
+Example:
+```bash
+curl -X POST https://api.cloudsync.com/v1/files \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -F "file=@/path/to/document.pdf" \
+  -F "folder_id=root" \
+  -F "tags=important,client-facing" \
+  -F 'metadata={"project":"Apollo","client":"Acme Corp"}'
+```
+
+Response (201 Created):
+```json
+{
+  "id": "file_new123",
+  "name": "document.pdf",
+  "size": 1048576,
+  "upload_status": "complete",
+  "download_url": "https://cdn.cloudsync.com/files/new123"
+}
+```
+
+CHUNKED UPLOAD (Large Files >100MB)
+------------------------------------
+For files larger than 100MB, use chunked upload:
+
+Step 1: Initiate Upload
+POST /files/upload/init
+
+```json
+{
+  "filename": "large_video.mp4",
+  "size": 524288000,
+  "folder_id": "root",
+  "chunk_size": 5242880
+}
+```
+
+Response:
+```json
+{
+  "upload_id": "upload_abc123",
+  "chunk_size": 5242880,
+  "total_chunks": 100,
+  "upload_urls": [
+    "https://upload.cloudsync.com/chunk/0",
+    "https://upload.cloudsync.com/chunk/1",
+    ...
+  ]
+}
+```
+
+Step 2: Upload Chunks
+PUT /files/upload/{upload_id}/chunk/{chunk_number}
+
+```bash
+curl -X PUT "https://api.cloudsync.com/v1/files/upload/upload_abc123/chunk/0" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/octet-stream" \
+  --data-binary "@chunk_0.bin"
+```
+
+Step 3: Complete Upload
+POST /files/upload/{upload_id}/complete
+
+```bash
+curl -X POST "https://api.cloudsync.com/v1/files/upload/upload_abc123/complete" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response:
+```json
+{
+  "id": "file_large123",
+  "name": "large_video.mp4",
+  "status": "processing",
+  "message": "File uploaded successfully. Processing may take a few minutes."
+}
+```
+
+UPDATE FILE
+-----------
+PATCH /files/{file_id}
+
+Update file metadata (not content):
+
+```bash
+curl -X PATCH https://api.cloudsync.com/v1/files/file_abc123 \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "renamed_document.pdf",
+    "tags": ["updated", "finance"],
+    "metadata": {
+      "reviewed": true,
+      "reviewer": "john@example.com"
+    }
+  }'
+```
+
+DELETE FILE
+-----------
+DELETE /files/{file_id}
+
+Moves file to trash (recoverable for 30 days):
+
+```bash
+curl -X DELETE https://api.cloudsync.com/v1/files/file_abc123 \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response (204 No Content)
+
+Permanent deletion:
+```bash
+curl -X DELETE "https://api.cloudsync.com/v1/files/file_abc123?permanent=true" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+DOWNLOAD FILE
+-------------
+GET /files/{file_id}/download
+
+```bash
+curl -X GET https://api.cloudsync.com/v1/files/file_abc123/download \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -o downloaded_file.pdf
+```
+
+Response: Binary file content with proper headers
+Content-Type: application/pdf
+Content-Disposition: attachment; filename="document.pdf"
+
+============================================
+FOLDERS API
+============================================
+
+LIST FOLDERS
+------------
+GET /folders
+
+Parameters:
+- parent_id (optional): Parent folder ID (use "root" for top-level)
+- limit (optional): Results per page
+- offset (optional): Pagination offset
+
+Example:
+```bash
+curl -X GET "https://api.cloudsync.com/v1/folders?parent_id=root" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response:
+```json
+{
+  "folders": [
+    {
+      "id": "folder_xyz789",
+      "name": "Projects",
+      "parent_id": "root",
+      "created_at": "2024-10-01T08:00:00Z",
+      "updated_at": "2024-10-28T12:30:00Z",
+      "file_count": 45,
+      "size": 104857600,
+      "shared": false
+    }
+  ]
+}
+```
+
+CREATE FOLDER
+-------------
+POST /folders
+
+```bash
+curl -X POST https://api.cloudsync.com/v1/folders \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "New Project",
+    "parent_id": "root"
+  }'
+```
+
+DELETE FOLDER
+-------------
+DELETE /folders/{folder_id}
+
+Moves folder and all contents to trash:
+
+```bash
+curl -X DELETE https://api.cloudsync.com/v1/folders/folder_xyz789 \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+============================================
+SHARING API
+============================================
+
+CREATE SHARE LINK
+-----------------
+POST /files/{file_id}/share
+
+```bash
+curl -X POST https://api.cloudsync.com/v1/files/file_abc123/share \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "permission": "view",
+    "expires_at": "2024-12-31T23:59:59Z",
+    "password": "securepass123",
+    "allow_download": true
+  }'
+```
+
+Response:
+```json
+{
+  "share_id": "share_abc123",
+  "share_url": "https://share.cloudsync.com/s/abc123xyz",
+  "permission": "view",
+  "expires_at": "2024-12-31T23:59:59Z",
+  "password_protected": true,
+  "created_at": "2024-10-29T10:00:00Z"
+}
+```
+
+LIST SHARES
+-----------
+GET /shares
+
+```bash
+curl -X GET https://api.cloudsync.com/v1/shares \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+REVOKE SHARE
+------------
+DELETE /shares/{share_id}
+
+```bash
+curl -X DELETE https://api.cloudsync.com/v1/shares/share_abc123 \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+============================================
+USER API
+============================================
+
+GET USER PROFILE
+----------------
+GET /user/profile
+
+```bash
+curl -X GET https://api.cloudsync.com/v1/user/profile \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response:
+```json
+{
+  "id": "user_123",
+  "email": "user@example.com",
+  "name": "John Doe",
+  "plan": "professional",
+  "storage_used": 5368709120,
+  "storage_limit": 107374182400,
+  "created_at": "2023-06-15T10:00:00Z",
+  "email_verified": true,
+  "two_factor_enabled": true
+}
+```
+
+GET STORAGE USAGE
+-----------------
+GET /user/storage
+
+```bash
+curl -X GET https://api.cloudsync.com/v1/user/storage \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response:
+```json
+{
+  "used_bytes": 5368709120,
+  "limit_bytes": 107374182400,
+  "used_percentage": 5.0,
+  "breakdown": {
+    "files": 4831838208,
+    "trash": 536870912
+  }
+}
+```
+
+============================================
+WEBHOOKS
+============================================
+
+Webhooks allow you to receive real-time notifications for events.
+
+SUPPORTED EVENTS:
+- file.uploaded
+- file.updated
+- file.deleted
+- file.shared
+- folder.created
+- folder.deleted
+- sync.completed
+- sync.failed
+
+CREATE WEBHOOK
+--------------
+POST /webhooks
+
+```bash
+curl -X POST https://api.cloudsync.com/v1/webhooks \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://yourapp.com/webhook/cloudsync",
+    "events": ["file.uploaded", "file.deleted"],
+    "secret": "your_webhook_secret"
+  }'
+```
+
+Response:
+```json
+{
+  "id": "webhook_abc123",
+  "url": "https://yourapp.com/webhook/cloudsync",
+  "events": ["file.uploaded", "file.deleted"],
+  "active": true,
+  "created_at": "2024-10-29T10:00:00Z"
+}
+```
+
+WEBHOOK PAYLOAD FORMAT:
+
+```json
+{
+  "event": "file.uploaded",
+  "timestamp": "2024-10-29T10:15:30Z",
+  "data": {
+    "file_id": "file_abc123",
+    "name": "document.pdf",
+    "size": 1048576,
+    "user_id": "user_123",
+    "folder_id": "root"
+  },
+  "signature": "sha256=abc123..."
+}
+```
+
+VERIFY WEBHOOK SIGNATURE:
+Use HMAC SHA256 with your webhook secret:
+
+```python
+import hmac
+import hashlib
+
+def verify_webhook(payload, signature, secret):
+    expected = hmac.new(
+        secret.encode(),
+        payload.encode(),
+        hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(f"sha256={expected}", signature)
+```
+
+============================================
+ERROR HANDLING
+============================================
+
+All errors return JSON with this format:
+
+```json
+{
+  "error": "error_code",
+  "message": "Human readable error message",
+  "details": {
+    "field": "Additional context"
+  },
+  "request_id": "req_abc123"
+}
+```
+
+COMMON HTTP STATUS CODES:
+
+200 OK - Request succeeded
+201 Created - Resource created successfully
+204 No Content - Request succeeded, no content to return
+400 Bad Request - Invalid request parameters
+401 Unauthorized - Invalid or missing API key
+403 Forbidden - Insufficient permissions
+404 Not Found - Resource doesn't exist
+409 Conflict - Resource conflict (e.g., file already exists)
+413 Payload Too Large - File size exceeds limit
+429 Too Many Requests - Rate limit exceeded
+500 Internal Server Error - Server error (contact support)
+503 Service Unavailable - Temporary outage or maintenance
+
+ERROR CODES:
+
+invalid_request - Malformed request
+authentication_failed - Invalid credentials
+insufficient_permissions - Missing required permissions
+resource_not_found - Requested resource doesn't exist
+rate_limit_exceeded - Too many requests
+storage_quota_exceeded - Out of storage space
+file_too_large - File exceeds size limit
+invalid_file_type - File type not supported
+sync_conflict - Conflicting file versions
+network_timeout - Request timed out
+
+EXAMPLE ERROR RESPONSES:
+
+```json
+{
+  "error": "storage_quota_exceeded",
+  "message": "Upload would exceed your storage limit",
+  "details": {
+    "used": 10737418240,
+    "limit": 10737418240,
+    "file_size": 1048576
+  },
+  "request_id": "req_abc123"
+}
+```
+
+```json
+{
+  "error": "invalid_request",
+  "message": "Validation failed",
+  "details": {
+    "folder_id": "Folder ID must be a valid identifier",
+    "name": "Filename cannot contain special characters: / \\ : * ? \" < > |"
+  },
+  "request_id": "req_def456"
+}
+```
+
+============================================
+PAGINATION
+============================================
+
+List endpoints support pagination using limit and offset parameters:
+
+```bash
+curl -X GET "https://api.cloudsync.com/v1/files?limit=50&offset=100" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response includes pagination metadata:
+
+```json
+{
+  "files": [...],
+  "pagination": {
+    "total": 523,
+    "limit": 50,
+    "offset": 100,
+    "next": "https://api.cloudsync.com/v1/files?limit=50&offset=150",
+    "previous": "https://api.cloudsync.com/v1/files?limit=50&offset=50"
+  }
+}
+```
+
+============================================
+SEARCH
+============================================
+
+SEARCH FILES AND FOLDERS
+-------------------------
+GET /search
+
+Parameters:
+- q (required): Search query
+- type (optional): file, folder, or all (default: all)
+- folder_id (optional): Search within specific folder
+- limit (optional): Results per page
+
+```bash
+curl -X GET "https://api.cloudsync.com/v1/search?q=budget&type=file" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response:
+```json
+{
+  "results": [
+    {
+      "type": "file",
+      "id": "file_abc123",
+      "name": "Q4_Budget_2024.xlsx",
+      "path": "/Finance/Q4/Q4_Budget_2024.xlsx",
+      "size": 102400,
+      "relevance_score": 0.95,
+      "highlight": "Q4 <em>Budget</em> containing financial projections..."
+    }
+  ],
+  "total": 15,
+  "query": "budget"
+}
+```
+
+============================================
+VERSION HISTORY
+============================================
+
+GET FILE VERSIONS
+-----------------
+GET /files/{file_id}/versions
+
+```bash
+curl -X GET https://api.cloudsync.com/v1/files/file_abc123/versions \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Response:
+```json
+{
+  "versions": [
+    {
+      "version_id": "v3",
+      "created_at": "2024-10-28T14:30:00Z",
+      "size": 1048576,
+      "created_by": "user_123",
+      "is_current": true
+    },
+    {
+      "version_id": "v2",
+      "created_at": "2024-10-25T10:15:00Z",
+      "size": 1024000,
+      "created_by": "user_123",
+      "is_current": false
+    }
+  ]
+}
+```
+
+RESTORE VERSION
+---------------
+POST /files/{file_id}/versions/{version_id}/restore
+
+```bash
+curl -X POST https://api.cloudsync.com/v1/files/file_abc123/versions/v2/restore \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+============================================
+RATE LIMIT BEST PRACTICES
+============================================
+
+1. Cache Responses: Store frequently accessed data locally
+2. Batch Requests: Use batch endpoints when available
+3. Implement Exponential Backoff: Retry with increasing delays
+4. Monitor Headers: Check X-RateLimit-Remaining
+5. Use Webhooks: Instead of polling for changes
+
+Example Exponential Backoff:
+```python
+import time
+import requests
+
+def api_call_with_retry(url, headers, max_retries=3):
+    for attempt in range(max_retries):
+        response = requests.get(url, headers=headers)
+        if response.status_code == 429:
+            wait_time = 2 ** attempt  # 1s, 2s, 4s, 8s...
+            time.sleep(wait_time)
+            continue
+        return response
+    raise Exception("Max retries exceeded")
+```
+
+============================================
+SUPPORT & RESOURCES
+============================================
+
+Documentation: https://docs.cloudsync.com/api
+Status Page: https://status.cloudsync.com
+Support Email: api-support@cloudsync.com
+Community Forum: https://community.cloudsync.com
+GitHub Examples: https://github.com/cloudsync/api-examples
+
+OpenAPI Specification: https://api.cloudsync.com/openapi.json
+Postman Collection: https://cloudsync.com/postman
+
+For API-specific support, include:
+- API endpoint being called
+- Request/response headers
+- Error message and request_id
+- Timestamp of the issue
+
+============================================
+
+Last Updated: October 2024
+API Version: v1.0
+CloudSync Pro v4.2+
